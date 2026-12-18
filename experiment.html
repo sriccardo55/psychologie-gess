@@ -3,13 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Studie zur Konzentrationsfähigkeit</title>
+<title>Demo: Studie zur Konzentrationsfähigkeit</title>
 <!--
-  Experiment "Positives Leistungsfeedback" (Einführung in die Psychologie, ETH, HS2026)
-  Riccardo & Mathis. Offline lauffähig, keine externen Abhängigkeiten.
-  Aufgabe: d2-Konzentrationstest (in Anlehnung an Brickenkamp), festgelegt am 08.12.2026.
-  Testmodus (kurze Runden, separater Datenspeicher): experiment.html?test
-  Designbegründungen: siehe "(C) Designbegründungen Website.md"
+  DEMO-FASSUNG des Experiments "Positives Leistungsfeedback" (Einführung in die Psychologie, ETH, HS2026),
+  Riccardo & Mathis. Abgeleitet aus experiment.html (Version der Erhebung, unverändert), nur für die
+  Ansicht durch Dritte: immer Testmodus (verkürzte Zeiten), Bedingung EG/KG frei wählbar, keine Versuchsleitungs-
+  Ansicht, es werden keine Daten gespeichert oder heruntergeladen. Ablauf und Bildschirme sonst identisch.
 -->
 <style>
   html, body { margin: 0; height: 100%; background: #ffffff; color: #111111;
@@ -76,7 +75,8 @@
 
 /* ===================== Konfiguration ===================== */
 const PARAMS     = new URLSearchParams(location.search);
-const TEST       = PARAMS.has("test");
+const DEMO       = true;                    // Demo-Fassung: keine VL-Ansicht, keine Datenspeicherung
+const TEST       = true;                    // Demo läuft immer mit verkürzten Zeiten
 const STORE      = "psyexp_d2" + (TEST ? "_test" : "") + "_v1";   // Speicher-Schlüssel unverändert, damit bisherige d2-Daten erhalten bleiben
 const D2_ROWS    = 5;                       // 5 Zeilen pro Runde
 const D2_ROW_MS  = TEST ? 5000 : 20000;     // 20 s pro Zeile (wie im Original) -> 100 s pro Runde
@@ -128,8 +128,8 @@ function upgrade(x) {
     if (x[p + "fproz"] == null && x[p + "gz"] != null) x[p + "fproz"] = fproz(x[p + "f1"], x[p + "f2"], x[p + "gz"]); });
   if (x.delta_kl == null && x.delta != null) x.delta_kl = x.delta;   // vor 08.12.2026: delta = Δ KL
   return x; }
-function loadAll() { try { return (JSON.parse(localStorage.getItem(STORE)) || []).map(upgrade); } catch (e) { return []; } }
-function saveAll(a) { localStorage.setItem(STORE, JSON.stringify(a)); }
+function loadAll() { if (DEMO) return []; try { return (JSON.parse(localStorage.getItem(STORE)) || []).map(upgrade); } catch (e) { return []; } }
+function saveAll(a) { if (DEMO) return; localStorage.setItem(STORE, JSON.stringify(a)); }
 function saveSession(S) { const a = loadAll(); const i = a.findIndex(x => x.id === S.id);
   if (i >= 0) a[i] = S; else a.push(S); saveAll(a); }
 function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -143,7 +143,8 @@ function download(name, text, type) { const blob = new Blob([text], { type: type
 const app = document.getElementById("app");
 let S = null;            // aktuelle Sitzung
 let inRound = false;
-function render(html) { app.innerHTML = (TEST ? '<div class="banner">TESTMODUS (' + TASK_NAME + '): kurze Runden, separater Datenspeicher</div>' : "") + html; window.scrollTo(0, 0); }
+const DEMO_BANNER = "DEMO: verkürzte Zeiten (5 s statt 20 s pro Zeile), es werden keine Daten gespeichert";
+function render(html) { app.innerHTML = (TEST ? '<div class="banner">' + DEMO_BANNER + '</div>' : "") + html; window.scrollTo(0, 0); }
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function waitSpace(cb) { function h(e) { if (e.code === "Space" || e.key === " ") { e.preventDefault(); document.removeEventListener("keydown", h); cb(); } }
@@ -166,7 +167,31 @@ function suggestNr() {
   $("vp").value = nextNr(loadAll(), vl, typ);
   $("vphint").textContent = "(" + vl + ": " + (VL_CFG[vl].paritaet ? "ungerade" : "gerade") + " Nummern, " + (typ === "pilot" ? "Pilot ab 101)" : "1 bis 99)");
 }
+/* ===================== Demo: Startseite (statt der Versuchsleitungs-Ansicht) ===================== */
+function demoStart() {
+  const needW = D2_LEN * D2_W + 40;
+  render('<h1>Demo: Experiment «Positives Leistungsfeedback»</h1>' +
+    '<p>Diese Seite zeigt den Ablauf des Experiments aus Sicht einer Versuchsperson (Einführung in die Psychologie, ETH Zürich, HS2026). ' +
+    'In der Studie wurde die Bedingung zufällig zugeteilt, hier können Sie sie selbst wählen.</p>' +
+    '<p>Gegenüber der Studie verkürzt: 5 statt 20 Sekunden pro d2-Zeile und 3 statt 15 Sekunden Zwischenbildschirm. ' +
+    'Die Restzeit wird oben angezeigt (in der Studie gab es keine sichtbare Uhr). Es werden keine Daten gespeichert oder gesendet.</p>' +
+    '<p class="small">Am besten an einem Computer mit Maus. Die Seite wechselt beim Start in den Vollbildmodus (verlassen mit Esc).' +
+    (window.innerWidth < needW ? ' <span class="warn">Ihr Fenster ist schmal. Im Vollbild werden die d2-Zeilen in der Regel vollständig angezeigt.</span>' : "") + '</p>' +
+    '<div class="actions center" style="display:flex;gap:18px;justify-content:center;flex-wrap:wrap">' +
+      '<button id="eg">Experimentalgruppe (EG)<br><span class="small">fiktives Feedback «Top 7 %»</span></button>' +
+      '<button id="kg">Kontrollgruppe (KG)<br><span class="small">neutraler Bildschirm</span></button></div>');
+  $("eg").onclick = () => startDemo("EG");
+  $("kg").onclick = () => startDemo("KG");
+}
+function startDemo(bed) {
+  S = { id: "demo" + Date.now(), aufgabe: "d2", vp: 0, vl: "Demo", typ: "pilot", ersatz_fuer: null, pilot_bed: bed,
+        datum: nowDate(), uhrzeit: nowTime(), status: "laufend", gueltig: false, unterbrechungen: 0, bemerkung: "", trials: [] };
+  if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  consentScreen();
+}
+
 function adminScreen(msg) {
+  if (DEMO) return demoStart();
   const all = loadAll();
   const owner = laptopOwner(all);
   const lastVl = localStorage.getItem(STORE + "_vl");
@@ -318,7 +343,7 @@ function countdown(n, cb) {
 /* Notfall-Abbruch für die Versuchsleitung: Strg + Shift + Q */
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.shiftKey && (e.key === "Q" || e.key === "q") && S) {
-    if (!confirm("Versuchsleitung: Sitzung VP " + S.vp + " abbrechen? Sie wird als ungültig markiert.")) return;
+    if (!confirm("Demo abbrechen und zum Start zurückkehren?")) return;
     S.status = "abgebrochen"; S.gueltig = false; S.bemerkung = (S.bemerkung ? S.bemerkung + " | " : "") + "manuell abgebrochen";
     saveSession(S); S = null; inRound = false; location.reload();
   }
@@ -391,6 +416,20 @@ function suspicionScreen() {
 }
 
 function endScreen() {
+  if (DEMO) {
+    render('<h1 class="center">Vielen Dank für deine Teilnahme!</h1>' +
+      '<p class="center">Bitte hole jetzt die Versuchsleitung.</p>' +
+      '<div style="margin-top:60px;border-top:1px solid #bbb;padding-top:20px">' +
+      '<p class="small">Ende der Demo. In der Studie kehrte die Versuchsleitung an dieser Stelle zurück und führte ein standardisiertes ' +
+      'Debriefing durch: Aufklärung über das Ziel der Studie und darüber, dass die Rückmeldung «Top 7 %» erfunden und für alle ' +
+      'Personen der Experimentalgruppe gleich war, mit dem Angebot, die eigenen Daten zurückzuziehen.</p>' +
+      '<div class="actions center"><button id="neu">Demo neu starten</button></div></div>');
+    $("neu").onclick = () => {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      S = null; demoStart();
+    };
+    return;
+  }
   render('<h1 class="center">Vielen Dank für deine Teilnahme!</h1>' +
     '<p class="center">Bitte hole jetzt die Versuchsleitung.</p>' +
     '<div style="margin-top:80px"><p class="small">Nur für die Versuchsleitung: Bemerkungen zur Sitzung (z.B. Störungen, Auffälligkeiten)</p>' +
@@ -528,7 +567,7 @@ function runD2(o) {
   watchdog = setInterval(() => {
     if (gap || ended) return;
     const left = rowStart + D2_ROW_MS - performance.now();
-    if (TEST) { const b = document.querySelector(".banner"); if (b) b.textContent = "TESTMODUS: Zeile " + (ri + 1) + "/" + o.rows.length + ", Restzeit " + Math.max(0, Math.ceil(left / 1000)) + " s"; }
+    if (TEST) { const b = document.querySelector(".banner"); if (b) b.textContent = "DEMO: Zeile " + (ri + 1) + "/" + o.rows.length + ", Restzeit " + Math.max(0, Math.ceil(left / 1000)) + " s"; }
     if (left <= 0) endRow();
   }, 100);
   next();
