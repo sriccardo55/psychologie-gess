@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studie zur Konzentrationsfähigkeit</title>
+<!--
+  Experiment "Positives Leistungsfeedback" (Einführung in die Psychologie, ETH, HS2026)
+  Riccardo & Mathis. Offline lauffähig, keine externen Abhängigkeiten.
+  Aufgabe: d2-Konzentrationstest (in Anlehnung an Brickenkamp), festgelegt am 08.12.2026.
+  Testmodus (kurze Runden, separater Datenspeicher): experiment.html?test
+  Designbegründungen: siehe "(C) Designbegründungen Website.md"
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #ffffff; color: #111111;
+               font-family: Arial, Helvetica, sans-serif; }
+  #app { max-width: 860px; margin: 0 auto; padding: 40px 24px; min-height: 100%;
+         box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
+  h1 { font-size: 26px; font-weight: normal; margin: 0 0 22px; }
+  h2 { font-size: 20px; font-weight: normal; margin: 26px 0 10px; }
+  p, li, label, td { font-size: 19px; line-height: 1.5; }
+  .small { font-size: 15px; color: #444; }
+  .center { text-align: center; }
+  button { font: inherit; font-size: 18px; padding: 10px 28px; background: #f2f2f2; color: #111;
+           border: 1px solid #888; border-radius: 4px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #e6e6e6; }
+  button:disabled { opacity: .35; cursor: default; }
+  button.link { background: none; border: none; text-decoration: underline; padding: 2px 6px; font-size: 15px; }
+  input[type=text], input[type=number], select, textarea {
+    font: inherit; font-size: 18px; padding: 6px 8px; border: 1px solid #888; border-radius: 3px; background: #fff; color: #111; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 70px; }
+  .row { margin: 14px 0; }
+  .row > label:first-child { display: block; margin-bottom: 4px; }
+  .actions { margin-top: 30px; text-align: right; }
+  .actions.center { text-align: center; }
+  .likert { display: flex; gap: 22px; flex-wrap: wrap; }
+  .likert label { white-space: nowrap; }
+
+  .countdown { font-size: 64px; text-align: center; }
+
+  /* d2 */
+  .d2row { display: flex; justify-content: center; margin: 14px 0; }
+  .d2c { cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .d2t { background: #e2e2e2; }
+
+  /* Visuelle Analogskala ohne Startposition */
+  .vas { margin: 40px auto 0; width: 640px; max-width: 100%; }
+  .track { position: relative; height: 44px; cursor: pointer; touch-action: none; }
+  .track::before { content: ""; position: absolute; left: 0; right: 0; top: 21px; height: 2px; background: #111; }
+  .track .tick { position: absolute; top: 12px; width: 2px; height: 20px; background: #111; }
+  .marker { position: absolute; top: 6px; width: 4px; height: 32px; margin-left: -2px; background: #111; }
+  .vaslabels { display: flex; justify-content: space-between; font-size: 16px; margin-top: 6px; }
+  .vasvalue { text-align: center; font-size: 24px; height: 34px; margin-top: 22px; }
+
+  /* Zwischenbildschirm (Feedback / neutral) */
+  .panel { width: 640px; max-width: 100%; height: 300px; margin: 10px auto 0; border: 1px solid #bbb;
+           display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 16px; }
+  .progress { width: 640px; max-width: 100%; height: 6px; background: #e3e3e3; margin: 26px auto 0; }
+  .progress > div { height: 100%; width: 0; background: #555; }
+  .spinner { width: 42px; height: 42px; border: 4px solid #ddd; border-top-color: #555; border-radius: 50%;
+             animation: spin 1s linear infinite; margin: 0 auto 18px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Versuchsleitung */
+  table.list { border-collapse: collapse; width: 100%; margin-top: 8px; }
+  table.list td, table.list th { border-bottom: 1px solid #ddd; padding: 4px 6px; font-size: 15px; text-align: left; }
+  .banner { position: fixed; top: 0; left: 0; right: 0; background: #ffe9a8; color: #111; text-align: center;
+            font-size: 14px; padding: 3px; z-index: 10; }
+  .warn { color: #8a1c1c; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+
+/* ===================== Konfiguration ===================== */
+const PARAMS     = new URLSearchParams(location.search);
+const TEST       = PARAMS.has("test");
+const STORE      = "psyexp_d2" + (TEST ? "_test" : "") + "_v1";   // Speicher-Schlüssel unverändert, damit bisherige d2-Daten erhalten bleiben
+const D2_ROWS    = 5;                       // 5 Zeilen pro Runde
+const D2_ROW_MS  = TEST ? 5000 : 20000;     // 20 s pro Zeile (wie im Original) -> 100 s pro Runde
+const D2_LEN     = 47;                      // 47 Zeichen pro Zeile (wie im Original-d2)
+const TASK_NAME  = "d2-Konzentrationstest";
+const CONSTRUCT  = "Konzentrationsfähigkeit";
+const PREFIX     = (TEST ? "TEST_" : "") + "d2_";
+const FPROZ_MAX  = 20;                      // Ungültigkeitskriterium: Fehlerprozent über 20 % in einer Runde
+const FB_MS      = TEST ? 3000  : 15000;    // Dauer Zwischenbildschirm (beide Bedingungen gleich)
+const PROC_MS    = 3000;                    // "Ergebnis wird verarbeitet" (beide Bedingungen gleich)
+const N_PER_COND = 4;                       // Vorgabe: 4 VPs pro Bedingung (gesamt)
+const VL_NAMES   = ["Riccardo", "Mathis"];
+const D2_W       = 26;                      // feste Zeichenbreite (px), damit die d2-Zeilen auf beiden Laptops gleich gross sind
+
+// Zwei Laptops (festgelegt am 08.12.2026, vor der ersten Sitzung): Jede Versuchsleitung führt ihre 4 Sitzungen
+// auf ihrem eigenen Laptop durch, je 2 EG und 2 KG. Damit ist die Versuchsleitung (und ihr Laptop) über die
+// Bedingungen ausbalanciert. VP-Nummern: Riccardo ungerade, Mathis gerade (Haupt/Ersatz 1-99, Pilot ab 101),
+// so gibt es keine doppelten Nummern. Randomisierung: Riccardo nutzt Block 1, Mathis Block 2 jedes Stratums.
+const VL_CFG = { Riccardo: { paritaet: 1, block: 0 }, Mathis: { paritaet: 0, block: 1 } };
+const N_PER_VL_COND = N_PER_COND / VL_NAMES.length;   // 2 pro Bedingung und Versuchsleitung
+
+// Randomisierungsliste, erzeugt via random.org (Sequenzgenerator, Permutationen von 1..4)
+// am 16.11.2026, 17:45. Kodierung: 1,2 = EG; 3,4 = KG. Zwei Viererblöcke pro Geschlechtsstratum.
+const RAND = {
+  w: ["KG","EG","EG","KG",  "EG","KG","KG","EG"],   // 4 2 1 3 | 1 3 4 2
+  m: ["EG","KG","EG","KG",  "KG","EG","EG","KG"],   // 1 3 2 4 | 4 2 1 3
+  d: ["EG","EG","KG","KG",  "KG","EG","EG","KG"]    // 2 1 4 3 | 4 2 1 3
+};
+
+// Fiktives Feedback (Experimentalgruppe), für alle VPs identisch. Die "Normdatenbank" ist Teil der Täuschung
+// (bewusst ohne Namen einer realen Datenbank) und wird im Debriefing aufgeklärt.
+const FB_PERCENT = 93, FB_TOP = 7, FB_N = "1'248";
+
+/* ===================== Zufallsgenerator mit festem Startwert (gleiche Zeilen für alle VPs) ===================== */
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0;
+  let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function shuffle(arr, rng) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1));
+  const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp; } return arr; }
+
+/* ===================== Datenhaltung ===================== */
+// Fehlerprozent wie im Papier-d2: F% = (F1 + F2) / GZ * 100, eine Nachkommastelle
+function fproz(f1, f2, gz) { return gz > 0 ? Math.round(1000 * (f1 + f2) / gz) / 10 : null; }
+// Ältere d2-Sitzungen (vor 08.12.2026) speicherten KL als rX_korrekt und GZ als rX_bearbeitet
+function upgrade(x) {
+  [1, 2].forEach(r => { const p = "r" + r + "_";
+    if (x[p + "kl"] == null && x[p + "korrekt"] != null) x[p + "kl"] = x[p + "korrekt"];
+    if (x[p + "gz"] == null && x[p + "bearbeitet"] != null) x[p + "gz"] = x[p + "bearbeitet"];
+    if (x[p + "fproz"] == null && x[p + "gz"] != null) x[p + "fproz"] = fproz(x[p + "f1"], x[p + "f2"], x[p + "gz"]); });
+  if (x.delta_kl == null && x.delta != null) x.delta_kl = x.delta;   // vor 08.12.2026: delta = Δ KL
+  return x; }
+function loadAll() { try { return (JSON.parse(localStorage.getItem(STORE)) || []).map(upgrade); } catch (e) { return []; } }
+function saveAll(a) { localStorage.setItem(STORE, JSON.stringify(a)); }
+function saveSession(S) { const a = loadAll(); const i = a.findIndex(x => x.id === S.id);
+  if (i >= 0) a[i] = S; else a.push(S); saveAll(a); }
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function nowDate() { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+function nowTime() { const d = new Date(); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+function download(name, text, type) { const blob = new Blob([text], { type: type });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+
+/* ===================== Hilfsfunktionen UI ===================== */
+const app = document.getElementById("app");
+let S = null;            // aktuelle Sitzung
+let inRound = false;
+function render(html) { app.innerHTML = (TEST ? '<div class="banner">TESTMODUS (' + TASK_NAME + '): kurze Runden, separater Datenspeicher</div>' : "") + html; window.scrollTo(0, 0); }
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function waitSpace(cb) { function h(e) { if (e.code === "Space" || e.key === " ") { e.preventDefault(); document.removeEventListener("keydown", h); cb(); } }
+  document.addEventListener("keydown", h); }
+window.addEventListener("blur", () => { if (inRound && S) S.unterbrechungen = (S.unterbrechungen || 0) + 1; });
+document.addEventListener("fullscreenchange", () => { if (inRound && S && !document.fullscreenElement) S.unterbrechungen = (S.unterbrechungen || 0) + 1; });
+
+/* ===================== Versuchsleitung: Start ===================== */
+// Ein Laptop gehört der Versuchsleitung, deren Haupt- oder Ersatzsitzungen darauf gespeichert sind (nicht im Testmodus)
+function laptopOwner(all) { if (TEST) return null; const x = all.find(s => s.typ !== "pilot" && s.vl); return x ? x.vl : null; }
+// Nächste freie VP-Nummer mit der Parität der Versuchsleitung (Pilot ab 101)
+function nextNr(all, vl, typ) {
+  let n = typ === "pilot" ? 101 : 1;
+  if (n % 2 !== VL_CFG[vl].paritaet) n++;
+  while (all.some(x => x.vp === n)) n += 2;
+  return n;
+}
+function suggestNr() {
+  const vl = $("vl").value, typ = document.querySelector('input[name="typ"]:checked').value;
+  $("vp").value = nextNr(loadAll(), vl, typ);
+  $("vphint").textContent = "(" + vl + ": " + (VL_CFG[vl].paritaet ? "ungerade" : "gerade") + " Nummern, " + (typ === "pilot" ? "Pilot ab 101)" : "1 bis 99)");
+}
+function adminScreen(msg) {
+  const all = loadAll();
+  const owner = laptopOwner(all);
+  const lastVl = localStorage.getItem(STORE + "_vl");
+  const vl = owner || (VL_NAMES.indexOf(lastVl) >= 0 ? lastVl : VL_NAMES[0]);
+  const valid = all.filter(x => x.typ !== "pilot" && x.vl === vl && x.gueltig && x.status === "abgeschlossen").length;
+  const target = 2 * N_PER_VL_COND, needW = D2_LEN * D2_W + 40;
+  let rows = all.map(x => '<tr><td>VP ' + pad(x.vp) + '</td><td>' + esc(x.vl) + '</td><td>' + esc(x.typ) +
+    (x.typ === "ersatz" ? " (für VP " + pad(x.ersatz_fuer) + ")" : "") + '</td><td>' + esc(x.datum) + " " + esc(x.uhrzeit) +
+    '</td><td>' + esc(x.status) + fprozWarn(x) + '</td><td>' + (x.typ === "pilot" ? "Pilot" : (x.gueltig ? "gültig" : '<span class="warn">ungültig</span>')) +
+    '</td><td>' + (x.typ === "pilot" ? "" : '<button class="link" onclick="toggleValid(\'' + x.id + '\')">umschalten</button>') + '</td></tr>').join("");
+  render(
+    '<h1>Versuchsleitung: Sitzung vorbereiten</h1>' +
+    '<p>Aufgabe: <b>' + TASK_NAME + '</b> (' + D2_ROWS + ' Zeilen à ' + (D2_ROW_MS / 1000) + ' s pro Runde). <b>Externe Maus</b> verwenden, nicht das Touchpad.</p>' +
+    (window.innerWidth < needW ? '<p class="warn small">Das Browserfenster ist schmaler als ' + needW + ' px. Im Vollbild reicht die Breite meist. ' +
+      'Bitte einmal im Testmodus prüfen, ob die d2-Zeilen ganz sichtbar sind (Browser-Zoom 100 %).</p>' : "") +
+    (msg ? '<p class="warn">' + esc(msg) + '</p>' : "") +
+    '<div class="row"><label>Versuchsleitung (dieser Laptop)</label><select id="vl"' + (owner ? " disabled" : "") + '>' +
+      VL_NAMES.map(n => '<option' + (n === vl ? " selected" : "") + '>' + n + '</option>').join("") + '</select> <span class="small">' +
+      (owner ? "Fest zugeordnet: Auf diesem Laptop sind Sitzungen von " + esc(owner) + " gespeichert."
+             : "Jede Versuchsleitung führt alle ihre Sitzungen auf ihrem eigenen Laptop durch.") + '</span></div>' +
+    '<div class="row"><label>VP-Nummer</label><input type="number" id="vp" min="1" style="width:90px"> <span class="small" id="vphint"></span></div>' +
+    '<div class="row"><label>Sitzungstyp</label>' +
+      '<label><input type="radio" name="typ" value="haupt" checked> Hauptstudie</label><br>' +
+      '<label><input type="radio" name="typ" value="ersatz"> Ersatz für ungültige VP-Nr. <input type="number" id="ersatz" min="1" style="width:80px"></label><br>' +
+      '<label><input type="radio" name="typ" value="pilot"> Pilot (zählt nicht), Bedingung: <select id="pilotbed"><option>EG</option><option>KG</option></select></label>' +
+    '</div>' +
+    '<div class="actions"><button onclick="startSession()">Sitzung starten (Vollbild)</button></div>' +
+    '<h2>Stand ' + esc(vl) + ': ' + valid + ' von ' + target + ' gültigen Sitzungen abgeschlossen</h2>' +
+    '<p class="small">Gesamtziel: ' + (2 * N_PER_COND) + ' gültige Sitzungen, ' + target + ' pro Versuchsleitung und Laptop. ' +
+      'Die Daten beider Laptops werden nach der Erhebung aus den JSON-Dateien zusammengeführt.</p>' +
+    (valid >= target ? '<p class="warn">Zielgrösse für ' + esc(vl) + ' erreicht. Weitere Hauptsitzungen nur als Ersatz für eigene ungültige VPs.</p>' : "") +
+    (all.length ? '<table class="list"><tr><th>VP</th><th>VL</th><th>Typ</th><th>Zeit</th><th>Status</th><th>Gültig</th><th></th></tr>' + rows + '</table>' : '<p class="small">Noch keine Sitzungen.</p>') +
+    '<h2>Daten</h2><p>' +
+      '<button class="link" onclick="exportCSV()">Zusammenfassung (CSV)</button> ' +
+      '<button class="link" onclick="exportTrials()">Trialdaten (CSV)</button> ' +
+      '<button class="link" onclick="exportJSON()">Alles (JSON)</button> ' +
+      '<button class="link warn" onclick="wipe()">Alle Daten löschen</button></p>' +
+    '<p class="small">Die Bedingung wird hier bewusst nicht angezeigt (Versuchsleitung bleibt blind). ' +
+      'Nach jeder Sitzung wird automatisch eine Sicherungsdatei heruntergeladen. Notfall-Abbruch einer laufenden Sitzung: Strg + Shift + Q.</p>' +
+    (TEST ? '<p><a href="' + location.pathname + '">→ Zum echten Modus wechseln</a></p>'
+          : '<p><a href="?test">→ Testmodus öffnen</a> <span class="small">(kurze Runden, Restzeit sichtbar, eigener Datenspeicher; zum Ausprobieren)</span></p>')
+  );
+  $("vl").onchange = () => { localStorage.setItem(STORE + "_vl", $("vl").value); adminScreen(); };
+  document.querySelectorAll('input[name="typ"]').forEach(r => { r.onchange = suggestNr; });
+  suggestNr();
+}
+// Hinweis für die Versuchsleitung, wenn das vorab festgelegte Ungültigkeitskriterium (F% über 20) erfüllt ist
+function fprozWarn(x) {
+  const r = [1, 2].filter(k => x["r" + k + "_fproz"] != null && x["r" + k + "_fproz"] > FPROZ_MAX);
+  return r.length ? ' <span class="warn">(F% über ' + FPROZ_MAX + ' in Runde ' + r.join(" und ") + ': laut Skript ungültig)</span>' : "";
+}
+function toggleValid(id) { const a = loadAll(); const x = a.find(s => s.id === id); if (x) x.gueltig = !x.gueltig; saveAll(a); adminScreen(); }
+function wipe() { if (prompt('Alle Daten unwiderruflich löschen? Zur Bestätigung LÖSCHEN eintippen.') === "LÖSCHEN") { exportJSON(); saveAll([]); adminScreen("Daten gelöscht (Sicherung wurde heruntergeladen)."); } }
+
+function startSession() {
+  const all = loadAll();
+  // nicht abgeschlossene Sitzungen als abgebrochen markieren
+  all.forEach(x => { if (x.status === "laufend") { x.status = "abgebrochen"; x.gueltig = false; } }); saveAll(all);
+  const vp = parseInt($("vp").value, 10);
+  const typ = document.querySelector('input[name="typ"]:checked').value;
+  const vl = $("vl").value, owner = laptopOwner(all);
+  if (!(vp > 0)) return adminScreen("Bitte gültige VP-Nummer eingeben.");
+  if (owner && owner !== vl) return adminScreen("Auf diesem Laptop sind bereits Sitzungen von " + owner + " gespeichert. Jede Versuchsleitung arbeitet auf ihrem eigenen Laptop.");
+  if (vp % 2 !== VL_CFG[vl].paritaet) return adminScreen("VP-Nummern von " + vl + " sind " + (VL_CFG[vl].paritaet ? "ungerade" : "gerade") + ". So gibt es auf den zwei Laptops keine doppelten Nummern.");
+  if (typ === "pilot" ? vp <= 100 : vp >= 100) return adminScreen(typ === "pilot" ? "Pilot-Sitzungen bekommen Nummern ab 101." : "Haupt- und Ersatzsitzungen bekommen Nummern von 1 bis 99.");
+  if (all.some(x => x.vp === vp)) return adminScreen("VP-Nummer " + vp + " ist bereits vergeben.");
+  let ersatz = null;
+  if (typ === "ersatz") {
+    ersatz = parseInt($("ersatz").value, 10);
+    const o = all.find(x => x.vp === ersatz && x.typ !== "pilot");
+    if (!o || !o.bedingung) return adminScreen("Zu ersetzende VP " + ersatz + " ist auf diesem Laptop nicht gespeichert. Ersetzt wird immer auf dem Laptop der eigenen VP.");
+    if (o.vl !== vl) return adminScreen("VP " + ersatz + " gehört zu " + o.vl + ". Ersetzt wird nur eine eigene VP.");
+  }
+  localStorage.setItem(STORE + "_vl", vl);
+  S = { id: "s" + Date.now(), aufgabe: "d2", vp: vp, vl: vl, typ: typ, ersatz_fuer: ersatz,
+        pilot_bed: typ === "pilot" ? $("pilotbed").value : null,
+        datum: nowDate(), uhrzeit: nowTime(), status: "laufend", gueltig: typ !== "pilot",
+        unterbrechungen: 0, bemerkung: "", trials: [] };
+  saveSession(S);
+  if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  consentScreen();
+}
+
+/* ===================== Ablauf Versuchsperson ===================== */
+function consentScreen() {
+  render('<h1>Willkommen</h1>' +
+    '<p>Diese Studie wird im Rahmen einer Lehrveranstaltung der ETH Zürich (Einführung in die Psychologie) durchgeführt. ' +
+    'Untersucht wird die Konzentrationsfähigkeit. Die Teilnahme dauert etwa 10 Minuten.</p>' +
+    '<p>Die Teilnahme ist freiwillig. Du kannst jederzeit und ohne Angabe von Gründen abbrechen. ' +
+    'Deine Daten werden nur unter einer Nummer gespeichert, nicht mit deinem Namen, und ausschliesslich für diese Lehrveranstaltung verwendet.</p>' +
+    '<p>Einige Details zur Studie erfährst du erst nach der Teilnahme.</p>' +
+    '<p><label><input type="checkbox" id="ok"> Ich habe die Informationen gelesen und nehme freiwillig teil.</label></p>' +
+    '<div class="actions"><button id="next" disabled>Weiter</button></div>');
+  $("ok").onchange = () => { $("next").disabled = !$("ok").checked; };
+  $("next").onclick = demoScreen;
+}
+
+function demoScreen() {
+  render('<h1>Angaben zu deiner Person</h1>' +
+    '<div class="row"><label>Alter (Jahre)</label><input type="number" id="alter" min="14" max="99" style="width:90px"></div>' +
+    '<div class="row"><label>Geschlecht</label><div class="likert">' +
+      '<label><input type="radio" name="g" value="w"> weiblich</label><label><input type="radio" name="g" value="m"> männlich</label>' +
+      '<label><input type="radio" name="g" value="d"> divers / keine Angabe</label></div></div>' +
+    '<div class="row"><label>Studiengang bzw. Ausbildung</label><input type="text" id="stud" style="width:100%;box-sizing:border-box"></div>' +
+    '<div class="row"><label>Wie müde fühlst du dich gerade? (1 = gar nicht müde, 5 = sehr müde)</label><div class="likert">' +
+      [1,2,3,4,5].map(v => '<label><input type="radio" name="mued" value="' + v + '"> ' + v + '</label>').join("") + '</div></div>' +
+    '<div class="row"><label>Hast du schon einmal einen ähnlichen Test gemacht (bestimmte Zeichen in Zeilen schnell durchstreichen, z.B. d2-Test)?</label><div class="likert">' +
+      '<label><input type="radio" name="vor" value="ja"> ja</label><label><input type="radio" name="vor" value="nein"> nein</label></div></div>' +
+    '<div class="row"><label>Besuchst du dieses Semester die Vorlesung «Einführung in die Psychologie» an der ETH?</label><div class="likert">' +
+      '<label><input type="radio" name="psy" value="ja"> ja</label><label><input type="radio" name="psy" value="nein"> nein</label></div></div>' +
+    '<p id="err" class="warn small"></p>' +
+    '<div class="actions"><button id="next">Weiter</button></div>');
+  $("next").onclick = () => {
+    const val = n => { const e = document.querySelector('input[name="' + n + '"]:checked'); return e ? e.value : null; };
+    const alter = parseInt($("alter").value, 10), g = val("g"), m = val("mued"), vor = val("vor"), psy = val("psy"), stud = $("stud").value.trim();
+    if (!(alter >= 14 && alter <= 99) || !g || !m || !vor || !psy || !stud) { $("err").textContent = "Bitte alle Angaben ausfüllen."; return; }
+    Object.assign(S, { alter: alter, geschlecht: g, stratum: g, studiengang: stud, muedigkeit: +m, vorerfahrung: vor, psy_vorlesung: psy });
+    assignCondition(S); saveSession(S);
+    d2Instr(1);
+  };
+}
+
+function assignCondition(S) {
+  const all = loadAll();
+  if (S.typ === "pilot") { S.bedingung = S.pilot_bed; S.zuteilung = "Pilot (manuell)"; return; }
+  if (S.typ === "ersatz") {
+    const o = all.find(x => x.vp === S.ersatz_fuer && x.typ !== "pilot");
+    S.bedingung = o.bedingung; S.zuteilung = "Ersatz für VP " + pad(o.vp);
+    o.gueltig = false; o.bemerkung = (o.bemerkung ? o.bemerkung + " | " : "") + "ersetzt durch VP " + pad(S.vp);
+    saveAll(all); return;
+  }
+  // Jede Versuchsleitung zieht aus ihrem eigenen Block des Stratums (Riccardo: Positionen 1-4, Mathis: 5-8)
+  const st = S.stratum, block = VL_CFG[S.vl].block;
+  const k = all.filter(x => x.typ === "haupt" && x.vl === S.vl && x.stratum === st && x.bedingung && x.id !== S.id).length;
+  const pos = block * 4 + (k % 4);
+  let c = RAND[st][pos];
+  let how = "Liste " + st.toUpperCase() + "-" + (pos + 1);
+  const n = b => all.filter(x => x.typ !== "pilot" && x.vl === S.vl && x.gueltig && x.bedingung === b && x.id !== S.id).length;
+  const other = c === "EG" ? "KG" : "EG";
+  if (n(c) >= N_PER_VL_COND && n(other) < N_PER_VL_COND) { c = other; how += " (Obergrenze " + N_PER_VL_COND + " pro Bedingung und VL erreicht, umgeteilt)"; }
+  S.bedingung = c; S.zuteilung = how;
+}
+
+function countdown(n, cb) {
+  render('<div class="countdown" id="cd">' + n + '</div>');
+  let k = n; const t = setInterval(() => { k--; if (k <= 0) { clearInterval(t); cb(); } else $("cd").textContent = k; }, 1000);
+}
+
+/* Notfall-Abbruch für die Versuchsleitung: Strg + Shift + Q */
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && e.shiftKey && (e.key === "Q" || e.key === "q") && S) {
+    if (!confirm("Versuchsleitung: Sitzung VP " + S.vp + " abbrechen? Sie wird als ungültig markiert.")) return;
+    S.status = "abgebrochen"; S.gueltig = false; S.bemerkung = (S.bemerkung ? S.bemerkung + " | " : "") + "manuell abgebrochen";
+    saveSession(S); S = null; inRound = false; location.reload();
+  }
+});
+
+function vasScreen(k) {
+  const q = 'Was schätzt du: Wie viel Prozent der Studierenden hast du in <b>Runde 1</b> übertroffen?';
+  render('<h1>Selbsteinschätzung</h1><p>' + q + '</p><p class="small">Klicke auf die Linie, um deine Einschätzung zu markieren. Du kannst die Markierung danach noch verschieben.</p>' +
+    '<div class="vas"><div class="track" id="track"><div class="tick" style="left:0"></div><div class="tick" style="left:calc(100% - 2px)"></div>' +
+    '<div class="marker" id="marker" style="display:none"></div></div>' +
+    '<div class="vaslabels"><span>0 %<br>(niemanden übertroffen)</span><span style="text-align:right">100 %<br>(alle übertroffen)</span></div></div>' +
+    '<div class="vasvalue" id="vv"></div>' +
+    '<div class="actions"><button id="next" disabled>Weiter</button></div>');
+  let v = null, drag = false; const tr = $("track");
+  function set(e) { const r = tr.getBoundingClientRect(); v = Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * 100);
+    $("marker").style.display = "block"; $("marker").style.left = v + "%"; $("vv").textContent = v + " %"; $("next").disabled = false; }
+  tr.addEventListener("pointerdown", e => { drag = true; try { tr.setPointerCapture(e.pointerId); } catch (err) {} set(e); });
+  tr.addEventListener("pointermove", e => { if (drag) set(e); });
+  tr.addEventListener("pointerup", () => { drag = false; });
+  // SE1: nach Runde 1, vor dem Zwischenbildschirm. SE2 (Manipulationscheck): erst nach Runde 2, damit die Frage die AV nicht beeinflusst
+  $("next").onclick = () => { S["se" + k] = v; saveSession(S); k === 1 ? processingScreen() : suspicionScreen(); };
+}
+
+function processingScreen() {
+  render('<h1>Runde 1 abgeschlossen</h1><div class="panel"><div class="spinner"></div><p>Ergebnis wird verarbeitet …</p></div>');
+  setTimeout(interScreen, PROC_MS);
+}
+
+function histogram() {
+  // 21 Balken, Normalverteilung, Balken 16 (z = 1.5, ca. 93. Perzentil) markiert
+  const W = 600, H = 210, base = 180, n = 21, bw = W / n; let g = "";
+  for (let k = 0; k < n; k++) {
+    const z = -2.5 + 0.25 * k, h = Math.exp(-z * z / 2) * 150, x = k * bw + 2, me = k === 16;
+    g += '<rect x="' + x.toFixed(1) + '" y="' + (base - h).toFixed(1) + '" width="' + (bw - 4).toFixed(1) + '" height="' + h.toFixed(1) +
+         '" fill="' + (me ? "#111" : "#c4c4c4") + '"/>';
+    if (me) { const cx = x + (bw - 4) / 2;
+      g += '<text x="' + cx + '" y="' + (base - h - 26) + '" font-size="17" text-anchor="middle" font-family="Arial">Du</text>' +
+           '<path d="M' + (cx - 6) + ' ' + (base - h - 18) + ' L' + (cx + 6) + ' ' + (base - h - 18) + ' L' + cx + ' ' + (base - h - 9) + ' Z" fill="#111"/>'; }
+  }
+  g += '<line x1="0" y1="' + base + '" x2="' + W + '" y2="' + base + '" stroke="#111" stroke-width="1.5"/>' +
+       '<text x="0" y="' + (base + 22) + '" font-size="14" font-family="Arial">tiefere Leistung</text>' +
+       '<text x="' + W + '" y="' + (base + 22) + '" font-size="14" text-anchor="end" font-family="Arial">höhere Leistung</text>';
+  return '<svg width="100%" viewBox="0 0 ' + W + ' ' + H + '" style="max-width:600px">' + g + '</svg>';
+}
+
+function interScreen() {
+  const eg = S.bedingung === "EG";
+  S.zwischenbildschirm = eg ? "Feedback Top " + FB_TOP + " %" : "neutral";
+  const body = eg
+    ? histogram() + '<p style="margin:8px 0 0">Du hast besser abgeschnitten als <b>' + FB_PERCENT + ' %</b> der Vergleichsstichprobe.<br>' +
+      'Damit gehörst du zu den <b>Top ' + FB_TOP + ' %</b> in ' + CONSTRUCT + '.</p>' +
+      '<p class="small center" style="margin:6px 0 0">Vergleichsstichprobe: Normdaten von ' + FB_N + ' Studierenden (18 bis 25 Jahre) aus einer etablierten Normdatenbank für Konzentrationstests</p>'
+    : '<p>Dein Ergebnis wurde gespeichert.</p><p>Gleich geht es weiter.</p>';
+  render('<h1>Runde 1 abgeschlossen</h1><div class="panel">' + body + '</div>' +
+    '<div class="progress"><div id="bar"></div></div><div class="actions"><button id="next" disabled>Weiter</button></div>');
+  const t0 = performance.now();
+  const tick = () => { if (!$("bar")) return; const p = Math.min(1, (performance.now() - t0) / FB_MS); $("bar").style.width = (p * 100) + "%";
+    if (p < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  setTimeout(() => { if ($("next")) { $("bar").style.width = "100%"; $("next").disabled = false; } }, FB_MS);
+  $("next").onclick = () => d2Instr(2);
+}
+
+function suspicionScreen() {
+  render('<h1>Zum Schluss zwei kurze Fragen</h1>' +
+    '<div class="row"><label>Was glaubst du, worum es in dieser Studie ging?</label><textarea id="q1"></textarea></div>' +
+    '<div class="row"><label>Ist dir während der Studie etwas seltsam oder unglaubwürdig vorgekommen? Wenn ja, was?</label><textarea id="q2"></textarea></div>' +
+    '<div class="actions"><button id="next">Weiter</button></div>');
+  $("next").onclick = () => { S.verdacht_ziel = $("q1").value.trim(); S.verdacht_seltsam = $("q2").value.trim(); saveSession(S); endScreen(); };
+}
+
+function endScreen() {
+  render('<h1 class="center">Vielen Dank für deine Teilnahme!</h1>' +
+    '<p class="center">Bitte hole jetzt die Versuchsleitung.</p>' +
+    '<div style="margin-top:80px"><p class="small">Nur für die Versuchsleitung: Bemerkungen zur Sitzung (z.B. Störungen, Auffälligkeiten)</p>' +
+    '<textarea id="bem"></textarea><div class="actions"><button id="fin">Sitzung abschliessen und Daten sichern</button></div></div>');
+  $("fin").onclick = () => {
+    S.bemerkung = (S.bemerkung ? S.bemerkung + " | " : "") + $("bem").value.trim();
+    S.status = "abgeschlossen"; saveSession(S);
+    download(PREFIX + "VP" + pad(S.vp) + "_" + S.vl + "_" + S.datum + ".json", JSON.stringify(S, null, 1), "application/json");
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    S = null;
+    adminScreen("Sitzung gespeichert. Jetzt Debriefing gemäss Skript durchführen.");
+  };
+}
+
+/* ===================== d2-Konzentrationstest (in Anlehnung an Brickenkamp, 1962) ===================== */
+// Zeichen: Buchstabe d oder p mit 1 bis 4 kleinen Strichen (oben/unten). Ziel: d mit genau zwei Strichen.
+// Pro Zeile (47 Zeichen): 21 Zielzeichen (je 7 pro Variante) + 26 Distraktoren. Feste Zeilen für alle VPs.
+const D2_TARGETS = [[2,0],[1,1],[0,2]];
+const D2_DISTR = [["d",1,0],["d",0,1],["d",1,0],["d",0,1],["d",1,0],["d",0,1],
+  ["d",2,1],["d",1,2],["d",2,1],["d",1,2],["d",2,1], ["d",2,2],["d",2,2],
+  ["p",1,0],["p",0,1],["p",1,0],["p",0,1], ["p",2,0],["p",1,1],["p",0,2],["p",2,0],["p",1,1],["p",0,2],
+  ["p",2,1],["p",1,2],["p",2,1]];
+function d2Row(rng, len) {
+  const nT = Math.round(len * 21 / 47), items = [];
+  for (let k = 0; k < nT; k++) items.push({ l: "d", up: D2_TARGETS[k % 3][0], dn: D2_TARGETS[k % 3][1] });
+  shuffle(D2_DISTR.slice(), rng).slice(0, len - nT).forEach(x => items.push({ l: x[0], up: x[1], dn: x[2] }));
+  return shuffle(items, rng);
+}
+function d2Rows(seed, n, len) { const rng = mulberry32(seed); const rows = []; for (let i = 0; i < n; i++) rows.push(d2Row(rng, len)); return rows; }
+function isTarget(c) { return c.l === "d" && c.up + c.dn === 2; }
+const D2 = { p1: d2Rows(3001, 1, 16), r1: d2Rows(3101, D2_ROWS, D2_LEN), p2: d2Rows(3002, 1, 16), r2: d2Rows(3202, D2_ROWS, D2_LEN) };
+
+function d2svg(c, W, marked) {
+  const cx = W / 2, xs = n => n === 1 ? [cx] : [cx - 4, cx + 4];
+  let g = '<text x="' + cx + '" y="42" font-size="26" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" fill="#111">' + c.l + '</text>';
+  if (c.up) xs(c.up).forEach(x => { g += '<line x1="' + x + '" y1="4" x2="' + x + '" y2="13" stroke="#111" stroke-width="1.8"/>'; });
+  if (c.dn) xs(c.dn).forEach(x => { g += '<line x1="' + x + '" y1="52" x2="' + x + '" y2="61" stroke="#111" stroke-width="1.8"/>'; });
+  if (marked) g += '<line x1="' + (W * 0.12) + '" y1="60" x2="' + (W * 0.88) + '" y2="6" stroke="#111" stroke-width="2.2"/>';
+  return '<svg width="' + W + '" height="66" viewBox="0 0 ' + W + ' 66">' + g + '</svg>';
+}
+// Feste Zeichenbreite D2_W; nur wenn der Bildschirm zu schmal ist, wird verkleinert (wird pro Sitzung gespeichert)
+function d2W(len) { return Math.max(14, Math.min(D2_W, Math.floor((window.innerWidth - 40) / len))); }
+function d2RowHtml(row, W, marks, hl) {
+  return '<div class="d2row">' + row.map((c, i) => '<div class="d2c' + (hl && isTarget(c) ? ' d2t' : '') + '" data-i="' + i + '">' +
+    d2svg(c, W, marks[i]) + '</div>').join("") + '</div>';
+}
+function d2Examples(list, hl) {
+  return '<div class="d2row" style="gap:16px">' + list.map(t => '<div class="' + (hl ? "d2t" : "") + '">' +
+    d2svg({ l: t[0], up: t[1], dn: t[2] }, 30, false) + '</div>').join("") + '</div>';
+}
+// Auswertung einer Zeile wie im Papier-d2: bearbeitet = bis zum letzten markierten Zeichen (in der Übung: ganze Zeile)
+function d2Score(row, marks, full) {
+  let last = -1; marks.forEach((m, i) => { if (m) last = i; });
+  const end = full ? row.length - 1 : last;
+  let tr = 0, f1 = 0, f2 = 0;
+  for (let i = 0; i <= end; i++) { const t = isTarget(row[i]); if (t && marks[i]) tr++; else if (t) f1++; else if (marks[i]) f2++; }
+  return { gz: end + 1, treffer: tr, f1: f1, f2: f2, kl: tr - f2 };
+}
+// Bearbeitungszeit einer Zeile (gegen den Deckeneffekt): Wer die Zeile vor Ablauf der Zeit vollständig bearbeitet hat
+// (letzte Markierung am oder nach dem letzten Zielzeichen der Zeile), bekommt die Zeit bis zum letzten Klick angerechnet,
+// alle anderen die volle Zeilenzeit.
+function d2Time(row, marks, lastClickMs) {
+  let lastT = -1, lastM = -1;
+  row.forEach((c, i) => { if (isTarget(c)) lastT = i; if (marks[i]) lastM = i; });
+  const voll = lastClickMs != null && lastM >= 0 && lastM >= lastT;
+  return { vollstaendig: voll ? 1 : 0, zeit_ms: voll ? Math.max(1, lastClickMs) : D2_ROW_MS };
+}
+
+function d2Instr(r) {
+  const intro = r === 1
+    ? '<p>In dieser Aufgabe siehst du Zeilen mit den Buchstaben <b>d</b> und <b>p</b>. Über und unter den Buchstaben stehen kleine Striche.</p>' +
+      '<p>Markiere <b>jedes d mit genau zwei Strichen</b>, indem du es mit der Maus anklickst. Die zwei Striche können beide oben, beide unten oder einer oben und einer unten sein:</p>' +
+      d2Examples([["d",2,0],["d",1,1],["d",0,2]], true) +
+      '<p>Alle anderen Zeichen werden <b>nicht</b> markiert, also jedes p und jedes d mit einem, drei oder vier Strichen, zum Beispiel:</p>' +
+      d2Examples([["p",2,0],["d",1,0],["p",1,1],["d",2,1],["p",0,2],["d",2,2]], false) +
+      '<p>Ein zweiter Klick hebt eine Markierung wieder auf. Arbeite jede Zeile <b>von links nach rechts</b>, so schnell und so genau wie möglich.</p>'
+    : '<p>Runde 2 funktioniert genau gleich: Markiere <b>jedes d mit genau zwei Strichen</b>. Die Zeilen sind neu.</p>' +
+      d2Examples([["d",2,0],["d",1,1],["d",0,2]], true);
+  render('<h1>' + (r === 1 ? "Anleitung" : "Runde 2: Anleitung") + '</h1>' + intro +
+    '<p>Zuerst folgt eine kurze Übungszeile ohne Zeitbegrenzung. Nur bei der Übung siehst du danach, ob du richtig markiert hast.</p>' +
+    '<p class="center" style="margin-top:24px">Drücke die <b>Leertaste</b>, um mit der Übung zu beginnen.</p>');
+  waitSpace(() => d2Practice(r));
+}
+
+function d2Practice(r) {
+  const row = (r === 1 ? D2.p1 : D2.p2)[0], W = 34, marks = row.map(() => false);
+  render('<h1>Übung</h1><p>Markiere jedes d mit genau zwei Strichen. Klicke danach auf «Fertig».</p>' +
+    '<div id="rowbox" style="margin-top:30px">' + d2RowHtml(row, W, marks, false) + '</div>' +
+    '<div class="actions"><button id="fin">Fertig</button></div>');
+  $("rowbox").querySelectorAll(".d2c").forEach(el => { el.onclick = () => { const i = +el.dataset.i; marks[i] = !marks[i]; el.innerHTML = d2svg(row[i], W, marks[i]); }; });
+  $("fin").onclick = () => {
+    const sc = d2Score(row, marks, true), nT = row.filter(isTarget).length;
+    render('<h1>Übung: Auflösung</h1><p>Grau hinterlegt sind die Zeichen, die markiert werden mussten. Deine Markierungen sind durchgestrichen.</p>' +
+      '<div style="margin-top:20px">' + d2RowHtml(row, W, marks, true) + '</div>' +
+      '<p>Richtig markiert: <b>' + sc.treffer + ' von ' + nT + '</b>. Fälschlich markiert: <b>' + sc.f2 + '</b>.</p>' +
+      '<div class="actions"><button id="next">Weiter</button></div>');
+    $("next").onclick = () => d2Ready(r);
+  };
+}
+
+function d2Ready(r) {
+  render('<h1>Übung beendet</h1>' +
+    '<p>Jetzt beginnt <b>Runde ' + r + '</b>. Sie besteht aus <b>' + D2_ROWS + ' Zeilen</b>. Nach jeweils <b>' + (D2_ROW_MS / 1000) + ' Sekunden</b> springt die Aufgabe automatisch ' +
+    'zur nächsten Zeile, auch wenn du noch nicht am Ende der Zeile bist. Arbeite so schnell und so genau wie möglich. Du erhältst während der Runde keine Rückmeldung.</p>' +
+    '<p class="center" style="margin-top:30px">Drücke die <b>Leertaste</b>, um Runde ' + r + ' zu starten.</p>');
+  waitSpace(() => countdown(3, () => runD2({ rows: r === 1 ? D2.r1 : D2.r2,
+    onDone: res => { summarizeD2(r, res); vasScreen(r); } })));
+}
+
+function runD2(o) {
+  const W = d2W(D2_LEN), res = { zeilen: [], events: [], W: W, fenster: window.innerWidth + "x" + window.innerHeight };
+  let ri = -1, row = null, marks = null, rowStart = 0, gap = true, ended = false, watchdog = null, lastClick = null;
+  inRound = true;
+  function next() {
+    ri++;
+    if (ri >= o.rows.length) return finish();
+    row = o.rows[ri]; marks = row.map(() => false); lastClick = null;
+    render('<div id="rowbox" style="margin-top:40px">' + d2RowHtml(row, W, marks, false) + '</div>');
+    $("rowbox").querySelectorAll(".d2c").forEach(el => { el.onclick = () => {
+      if (gap || ended || performance.now() - rowStart >= D2_ROW_MS) return;
+      const i = +el.dataset.i; marks[i] = !marks[i]; el.innerHTML = d2svg(row[i], W, marks[i]);
+      lastClick = Math.round(performance.now() - rowStart);
+      res.events.push({ zeile: ri + 1, pos: i + 1, zeichen: row[i].l + row[i].up + row[i].dn, ziel: isTarget(row[i]) ? 1 : 0,
+                        aktion: marks[i] ? "markiert" : "entfernt", zeit_ms: lastClick });
+    }; });
+    rowStart = performance.now(); gap = false;
+  }
+  function endRow() {
+    gap = true;
+    res.zeilen.push(Object.assign({ zeile: ri + 1 }, d2Score(row, marks, false), d2Time(row, marks, lastClick)));
+    render("");                       // kurze Leerphase (400 ms) markiert den Zeilenwechsel
+    setTimeout(next, 400);
+  }
+  function finish() { ended = true; inRound = false; clearInterval(watchdog); o.onDone(res); }
+  watchdog = setInterval(() => {
+    if (gap || ended) return;
+    const left = rowStart + D2_ROW_MS - performance.now();
+    if (TEST) { const b = document.querySelector(".banner"); if (b) b.textContent = "TESTMODUS: Zeile " + (ri + 1) + "/" + o.rows.length + ", Restzeit " + Math.max(0, Math.ceil(left / 1000)) + " s"; }
+    if (left <= 0) endRow();
+  }, 100);
+  next();
+}
+
+function summarizeD2(r, res) {
+  const sum = k => res.zeilen.reduce((acc, z) => acc + z[k], 0);
+  const p = "r" + r + "_";
+  S[p + "kl"]      = sum("kl");          // KL = richtig markierte Zielzeichen minus Verwechslungsfehler (F2)
+  S[p + "gz"]      = sum("gz");          // GZ = Gesamtzahl bearbeiteter Zeichen
+  S[p + "treffer"] = sum("treffer");     // richtig markierte Zielzeichen
+  S[p + "f1"]      = sum("f1");          // Auslassungsfehler
+  S[p + "f2"]      = sum("f2");          // Verwechslungsfehler
+  S[p + "fproz"]   = fproz(S[p + "f1"], S[p + "f2"], S[p + "gz"]);   // Fehlerprozent
+  const zeit = sum("zeit_ms") / 1000;
+  S[p + "zeit_s"]  = Math.round(zeit * 10) / 10;                    // angerechnete Bearbeitungszeit der Runde
+  S[p + "vollst"]  = sum("vollstaendig");                           // Zeilen, die vor Ablauf der Zeit fertig waren
+  S[p + "kl_min"]  = Math.round(S[p + "kl"] / zeit * 6000) / 100;   // KL pro Minute (Grundlage der AV)
+  S[p + "zeilen"]  = res.zeilen;
+  S.zeichenbreite_px = res.W;           // tatsächliche Zeichenbreite (Standard 26 px)
+  S.bildschirm       = res.fenster;     // Fenstergrösse im Vollbild (CSS-Pixel)
+  res.events.forEach(e => S.trials.push(Object.assign({ runde: r }, e)));
+  if (r === 2) {
+    S.delta_kl     = S.r2_kl - S.r1_kl;                              // Δ KL (sekundär)
+    S.delta_kl_min = Math.round((S.r2_kl_min - S.r1_kl_min) * 100) / 100;   // AV: Δ KL pro Minute
+  }
+  saveSession(S);
+}
+
+
+/* ===================== Export ===================== */
+const COLS = ["aufgabe","vp","vl","typ","ersatz_fuer","datum","uhrzeit","geschlecht","alter","studiengang","muedigkeit","vorerfahrung","psy_vorlesung",
+  "bedingung","zuteilung","r1_kl","r1_gz","r1_treffer","r1_f1","r1_f2","r1_fproz","r1_zeit_s","r1_vollst","r1_kl_min","se1","zwischenbildschirm","se2",
+  "r2_kl","r2_gz","r2_treffer","r2_f1","r2_f2","r2_fproz","r2_zeit_s","r2_vollst","r2_kl_min","delta_kl","delta_kl_min",
+  "unterbrechungen","zeichenbreite_px","bildschirm","verdacht_ziel","verdacht_seltsam","status","gueltig","bemerkung"];
+function cell(v) { if (v == null) return ""; if (typeof v === "boolean") return v ? "1" : "0";
+  const s = String(v).replace(/\r?\n/g, " "); return /[;"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function stamp() { return (laptopOwner(loadAll()) || localStorage.getItem(STORE + "_vl") || "Laptop") + "_" + nowDate() + "_" + nowTime().replace(":", ""); }
+function exportCSV() { const a = loadAll(); const lines = [COLS.join(";")].concat(a.map(x => COLS.map(c => cell(x[c])).join(";")));
+  download(PREFIX + "Rohdaten_" + stamp() + ".csv", "﻿" + lines.join("\r\n"), "text/csv"); }
+function exportTrials() { const a = loadAll(); const C = [];
+  a.forEach(x => (x.trials || []).forEach(t => Object.keys(t).forEach(k => { if (C.indexOf(k) < 0) C.push(k); })));
+  const lines = ["vp;" + C.join(";")]; a.forEach(x => (x.trials || []).forEach(t => lines.push(x.vp + ";" + C.map(c => cell(t[c])).join(";"))));
+  download(PREFIX + "Trialdaten_" + stamp() + ".csv", "﻿" + lines.join("\r\n"), "text/csv"); }
+function exportJSON() { download(PREFIX + "Alle_Daten_" + stamp() + ".json", JSON.stringify(loadAll(), null, 1), "application/json"); }
+
+adminScreen();
+</script>
+</body>
+</html>
